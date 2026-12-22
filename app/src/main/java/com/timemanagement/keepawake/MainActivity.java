@@ -21,7 +21,11 @@ public class MainActivity extends Activity {
     private static final int REQ_NOTIFICATIONS = 101;
     private TextView status, countdown;
     private EditText interval;
-    private boolean adsReady;
+    private boolean waiting, showing;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable timeout = this::finishLoading;
+    private LinearLayout main;
+    private com.google.android.gms.ads.appopen.AppOpenAd ad;
     private int pendingInterval = 5;
     private boolean receiverRegistered = false;
     private boolean waitingForOverlayPermission = false;
@@ -39,13 +43,24 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        setContentView(buildUi());
-        slot.addOnLayoutChangeListener((v,l,t,r,bottom,ol,ot,or,ob)->{
-            if (adsReady) slot.post(this::loadBanner);
-        });
-        new Thread(() -> com.google.android.gms.ads.MobileAds.initialize(getApplicationContext(),
-            result -> runOnUiThread(() -> { adsReady=true; loadBanner(); }))).start();
+        main = buildUi();
         loadState();
+        if (b != null || power.isSelected()) {
+            setContentView(main);
+            return;
+        }
+        LinearLayout splash = new LinearLayout(this);
+        splash.setOrientation(LinearLayout.VERTICAL);
+        splash.setBackgroundColor(INK);
+        splash.setGravity(Gravity.CENTER);
+        splash.addView(text("ScreenOn", 32, MINT, true));
+        splash.addView(new ProgressBar(this), lpTop(dp(32),dp(32),24));
+        splash.addView(text("Opening ScreenOn…",15,MUTED,false),lpTop(-2,-2,16));
+        setContentView(splash);
+        waiting = true;
+        handler.postDelayed(timeout, 4000);
+        new Thread(() -> com.google.android.gms.ads.MobileAds.initialize(getApplicationContext(),
+                result -> runOnUiThread(this::requestAd))).start();
     }
 
     @Override protected void onStart() {
@@ -62,8 +77,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed=true;
-        if (banner!=null) banner.resume();
-        else if (adsReady) slot.post(this::loadBanner);
+        showIfReady();
         if (waitingForOverlayPermission) {
             waitingForOverlayPermission = false;
             if (Settings.canDrawOverlays(this)) {
@@ -83,8 +97,6 @@ public class MainActivity extends Activity {
     }
 
     private static final int INK = 0xff0c1424, MINT = 0xff64efc4, MUTED = 0xffa7b6cb;
-    private com.google.android.gms.ads.AdView banner;
-    private FrameLayout slot;
     private PowerSwitch power;
     private boolean resumed;
 
@@ -180,29 +192,57 @@ public class MainActivity extends Activity {
         TextView info=text("A small ON badge appears above other apps. Stop anytime from the notification.",13,MUTED,false);
         info.setGravity(Gravity.CENTER);
         body.addView(info,lpTop(-1,-2,18));
-        slot=new FrameLayout(this);
-        root.addView(slot,lpTop(-1,-2,0));
         return root;
     }
 
-    private void loadBanner() {
-        if (!resumed || banner!=null || slot.getWidth()==0) return;
-        int width=(int)(slot.getWidth()/getResources().getDisplayMetrics().density);
-        if (width<320) return;
-        banner=new com.google.android.gms.ads.AdView(this);
-        banner.setAdUnitId("ca-app-pub-3940256099942544/9214589741");
-        banner.setAdSize(com.google.android.gms.ads.AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(this,width));
-        slot.addView(banner,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
-        banner.loadAd(new com.google.android.gms.ads.AdRequest.Builder().build());
+    private void requestAd() {
+        if (!waiting) return;
+        com.google.android.gms.ads.appopen.AppOpenAd.load(getApplicationContext(),
+            "ca-app-pub-3940256099942544/9257395921",
+            new com.google.android.gms.ads.AdRequest.Builder().build(),
+            new com.google.android.gms.ads.appopen.AppOpenAd.AppOpenAdLoadCallback() {
+                @Override public void onAdLoaded(com.google.android.gms.ads.appopen.AppOpenAd loaded) {
+                    if (!waiting) return;
+                    ad=loaded;
+                    showIfReady();
+                }
+                @Override public void onAdFailedToLoad(com.google.android.gms.ads.LoadAdError error) {
+                    finishLoading();
+                }
+            });
+    }
+
+    private void showIfReady() {
+        if (!waiting || !resumed || showing || ad==null || isFinishing()) return;
+        if (power.isSelected()) { finishLoading(); return; }
+        showing=true;
+        handler.removeCallbacks(timeout);
+        ad.setFullScreenContentCallback(new com.google.android.gms.ads.FullScreenContentCallback() {
+            @Override public void onAdDismissedFullScreenContent() { finishLoading(); }
+            @Override public void onAdFailedToShowFullScreenContent(com.google.android.gms.ads.AdError error) {
+                finishLoading();
+            }
+        });
+        ad.show(this);
+    }
+
+    private void finishLoading() {
+        if (!waiting || isFinishing() || isDestroyed()) return;
+        waiting=false;
+        handler.removeCallbacks(timeout);
+        ad=null;
+        setContentView(main);
+        loadState();
     }
 
     @Override protected void onPause() {
         resumed=false;
-        if (banner!=null) banner.pause();
         super.onPause();
     }
     @Override protected void onDestroy() {
-        if (banner!=null) { slot.removeAllViews(); banner.destroy(); banner=null; }
+        waiting=false;
+        handler.removeCallbacks(timeout);
+        ad=null;
         super.onDestroy();
     }
 
