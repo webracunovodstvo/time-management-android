@@ -59,8 +59,11 @@ jobs:
           python3 -c 'import re,xml.etree.ElementTree as ET,subprocess; x,y,X,Y=map(int,re.findall(r"\d+",ET.parse("ui.xml").find(".//*[@text=\"Start\"]").get("bounds")));subprocess.run(["adb","shell","input","tap",str((x+X)//2),str((y+Y)//2)])'
           sleep 2
           adb exec-out screencap -p > ScreenOn-active.png
+          adb shell dumpsys activity services com.timemanagement.keepawake | grep 'isForeground=true'
+          python3 -c 'import re,xml.etree.ElementTree as ET,subprocess; x,y,X,Y=map(int,re.findall(r"\d+",ET.parse("ui.xml").find(".//*[@text=\"Start\"]").get("bounds")));subprocess.run(["adb","shell","input","tap",str((x+X)//2),str((y+Y)//2)])'
+          sleep 2
           adb shell uiautomator dump /sdcard/ui.xml
-          adb shell cat /sdcard/ui.xml | grep 'text="Stop"'
+          adb shell cat /sdcard/ui.xml | grep 'text="Start"'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -155,10 +155,12 @@ public class MainActivity extends Activity {
         LinearLayout header=new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         body.addView(header,lpTop(-1,-2,0));
-        header.addView(text("ScreenOn",26,Color.WHITE,true),new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(text("ScreenOn",24,Color.WHITE,true),new LinearLayout.LayoutParams(0,-2,1));
         status=text("",12,MINT,true);
         status.setPadding(dp(14),dp(7),dp(14),dp(7));
-        header.addView(status);
+        LinearLayout.LayoutParams statusLayout=lpTop(-2,-2,0);
+        statusLayout.setMarginEnd(dp(44));
+        header.addView(status,statusLayout);
         body.addView(new Space(this),new LinearLayout.LayoutParams(1,0,1));
         power=new PowerSwitch();
         power.setOnClickListener(v->{ if (power.isSelected()) stopPressed(); else startPressed(); });
