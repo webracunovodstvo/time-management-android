@@ -1,0 +1,60 @@
+name: ScreenOn emulator preview
+on:
+  push:
+    branches: [preview-screenon-13]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5'
+      - run: gradle :app:assembleDebug
+      - name: Start Android and capture the offline screen
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
+          echo no | avdmanager create avd -n screenon -k "system-images;android-34;google_apis;x86_64" -d pixel_6
+          sudo chmod 666 /dev/kvm
+          emulator -avd screenon -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot > /tmp/emulator.log 2>&1 &
+          trap 'tail -40 /tmp/emulator.log' EXIT
+          timeout 180 adb wait-for-device
+          for i in {1..90}; do
+            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          adb shell am start -W -n com.timemanagement.keepawake/.MainActivity
+          sleep 8
+          adb exec-out screencap -p > ScreenOn.png
+          adb shell uiautomator dump /sdcard/ui.xml
+          adb shell cat /sdcard/ui.xml | grep 'text="Start"' || (adb logcat -b crash -d; exit 1)
+          adb shell appops set com.timemanagement.keepawake SYSTEM_ALERT_WINDOW allow
+          adb shell pm grant com.timemanagement.keepawake android.permission.POST_NOTIFICATIONS
+          adb shell am start -W -n com.timemanagement.keepawake/.MainActivity
+          sleep 6
+          adb shell uiautomator dump /sdcard/ui.xml
+          adb pull /sdcard/ui.xml
+          python3 -c 'import re,xml.etree.ElementTree as ET,subprocess; x,y,X,Y=map(int,re.findall(r"\d+",ET.parse("ui.xml").find(".//*[@text=\"Start\"]").get("bounds")));subprocess.run(["adb","shell","input","tap",str((x+X)//2),str((y+Y)//2)])'
+          sleep 2
+          adb exec-out screencap -p > ScreenOn-active.png
+          adb shell uiautomator dump /sdcard/ui.xml
+          adb shell cat /sdcard/ui.xml | grep 'text="Stop"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ScreenOn-preview
+          path: '*.png'
