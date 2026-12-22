@@ -118,7 +118,7 @@ public class KeepAwakeService extends Service {
         if (overlayView != null || !Settings.canDrawOverlays(this)) return;
 
         TextView badge = new TextView(this);
-        badge.setText("TM");
+        badge.setText("ON");
         badge.setTextColor(Color.WHITE);
         badge.setTextSize(11);
         badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -182,7 +182,7 @@ public class KeepAwakeService extends Service {
 
         return new Notification.Builder(this,CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Time Management")
+            .setContentTitle("ScreenOn")
             .setContentText("Keep-awake overlay active • " + interval + " second cycle")
             .setContentIntent(open)
             .setOngoing(true)
@@ -202,7 +202,7 @@ public class KeepAwakeService extends Service {
                 "Active session",
                 NotificationManager.IMPORTANCE_LOW
             );
-            c.setDescription("Shown while Time Management is running.");
+            c.setDescription("Shown while ScreenOn is running.");
             c.setSound(null,null);
             getSystemService(NotificationManager.class)
                 .createNotificationChannel(c);

@@ -21,7 +21,7 @@ public class MainActivity extends Activity {
     private static final int REQ_NOTIFICATIONS = 101;
     private TextView status, countdown;
     private EditText interval;
-    private Button start, stop;
+    private boolean adsReady;
     private int pendingInterval = 5;
     private boolean receiverRegistered = false;
     private boolean waitingForOverlayPermission = false;
@@ -40,6 +40,11 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         setContentView(buildUi());
+        slot.addOnLayoutChangeListener((v,l,t,r,bottom,ol,ot,or,ob)->{
+            if (adsReady) slot.post(this::loadBanner);
+        });
+        new Thread(() -> com.google.android.gms.ads.MobileAds.initialize(getApplicationContext(),
+            result -> runOnUiThread(() -> { adsReady=true; loadBanner(); }))).start();
         loadState();
     }
 
@@ -56,6 +61,9 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        resumed=true;
+        if (banner!=null) banner.resume();
+        else if (adsReady) slot.post(this::loadBanner);
         if (waitingForOverlayPermission) {
             waitingForOverlayPermission = false;
             if (Settings.canDrawOverlays(this)) {
@@ -74,67 +82,128 @@ public class MainActivity extends Activity {
         super.onStop();
     }
 
+    private static final int INK = 0xff0c1424, MINT = 0xff64efc4, MUTED = 0xffa7b6cb;
+    private com.google.android.gms.ads.AdView banner;
+    private FrameLayout slot;
+    private PowerSwitch power;
+    private boolean resumed;
+
+    private final class PowerSwitch extends Button {
+        private final android.graphics.Paint pen = new android.graphics.Paint(1);
+        PowerSwitch() {
+            super(MainActivity.this);
+            setBackground(null);
+            setAllCaps(false);
+            setTextSize(20);
+            setTypeface(Typeface.DEFAULT_BOLD);
+            setTextColor(INK);
+            setGravity(Gravity.CENTER);
+            setPadding(0,dp(64),0,0);
+        }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float x=getWidth()/2f, y=getHeight()/2f;
+            float r=Math.min(x,y)-dp(3);
+            int accent=isSelected()?MINT:0xffa6caff;
+            pen.setStyle(android.graphics.Paint.Style.STROKE);
+            pen.setStrokeWidth(dp(2));
+            pen.setColor(isSelected()?MINT:0xff354967);
+            c.drawCircle(x,y,r,pen);
+            pen.setStyle(android.graphics.Paint.Style.FILL);
+            pen.setColor(isPressed()?0xfff0fffa:accent);
+            c.drawCircle(x,y,r-dp(10),pen);
+            pen.setStyle(android.graphics.Paint.Style.STROKE);
+            pen.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            pen.setStrokeWidth(dp(5));
+            pen.setColor(INK);
+            y-=dp(15);
+            float a=dp(24);
+            c.drawArc(x-a,y-a,x+a,y+a,-55,290,false,pen);
+            c.drawLine(x,y-dp(29),x,y-dp(6),pen);
+            super.onDraw(c);
+        }
+    }
+
     private LinearLayout buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(24), dp(28), dp(24), dp(24));
-        root.setBackgroundColor(Color.rgb(244,246,250));
-
-        TextView title = text("Time Management", 28, Color.rgb(17,24,39), true);
-        root.addView(title);
-
-        TextView sub = text("Keep-awake session", 15, Color.rgb(107,114,128), false);
-        root.addView(sub, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 4));
-
-        status = text("READY", 12, Color.rgb(75,85,99), true);
-        status.setPadding(dp(14), dp(7), dp(14), dp(7));
-        root.addView(status, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 22));
-
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setPadding(dp(20), dp(24), dp(20), dp(24));
-        card.setBackground(round(Color.WHITE, 22));
-        card.setElevation(dp(2));
-        root.addView(card, lpTop(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 18));
-
-        card.addView(text("NEXT CYCLE", 12, Color.rgb(107,114,128), true));
-        countdown = text("5", 72, Color.rgb(37,99,235), true);
-        card.addView(countdown);
-        card.addView(text("seconds", 14, Color.rgb(107,114,128), false));
-
-        TextView lbl = text("Cycle interval", 14, Color.rgb(17,24,39), true);
-        root.addView(lbl, lpTop(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 24));
-
-        interval = new EditText(this);
-        interval.setText("5");
-        interval.setTextSize(16);
+        root.setBackgroundColor(INK);
+        root.setOnApplyWindowInsetsListener((v,w)->{
+            v.setPadding(w.getSystemWindowInsetLeft(),w.getSystemWindowInsetTop(),
+                    w.getSystemWindowInsetRight(),w.getSystemWindowInsetBottom());
+            return w;
+        });
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setGravity(Gravity.CENTER_HORIZONTAL);
+        body.setPadding(dp(24),dp(24),dp(24),dp(28));
+        scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
+        LinearLayout header=new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        body.addView(header,lpTop(-1,-2,0));
+        header.addView(text("ScreenOn",26,Color.WHITE,true),new LinearLayout.LayoutParams(0,-2,1));
+        status=text("",12,MINT,true);
+        status.setPadding(dp(14),dp(7),dp(14),dp(7));
+        header.addView(status);
+        body.addView(new Space(this),new LinearLayout.LayoutParams(1,0,1));
+        power=new PowerSwitch();
+        power.setOnClickListener(v->{ if (power.isSelected()) stopPressed(); else startPressed(); });
+        body.addView(power,lpTop(dp(196),dp(196),30));
+        TextView hint=text("Keep your screen on while you use other apps.",15,MUTED,false);
+        hint.setGravity(Gravity.CENTER);
+        body.addView(hint,lpTop(-1,-2,18));
+        body.addView(new Space(this),new LinearLayout.LayoutParams(1,0,1));
+        LinearLayout row=new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(round(0xff19273c,20));
+        row.setPadding(dp(16),dp(14),dp(16),dp(14));
+        body.addView(row,lpTop(-1,-2,28));
+        LinearLayout labels=new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+        labels.addView(text("Cycle interval",16,Color.WHITE,true));
+        countdown=text("",13,MUTED,false);
+        labels.addView(countdown,lpTop(-2,-2,4));
+        interval=new EditText(this);
+        interval.setContentDescription("Cycle interval in seconds");
+        interval.setTextSize(17);
+        interval.setTextColor(Color.WHITE);
         interval.setSingleLine(true);
+        interval.setSelectAllOnFocus(true);
+        interval.setGravity(Gravity.CENTER);
         interval.setInputType(InputType.TYPE_CLASS_NUMBER);
-        interval.setPadding(dp(14),0,dp(14),0);
-        interval.setBackground(round(Color.WHITE,14));
-        root.addView(interval, lpTop(ViewGroup.LayoutParams.MATCH_PARENT, dp(54), 8));
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(row, lpTop(ViewGroup.LayoutParams.MATCH_PARENT, dp(56), 20));
-
-        start = button("Start", Color.WHITE, Color.rgb(37,99,235));
-        stop = button("Stop", Color.rgb(185,28,28), Color.rgb(254,242,242));
-        row.addView(start, new LinearLayout.LayoutParams(0, dp(56), 1));
-        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(dp(12),1);
-        Space s = new Space(this); row.addView(s,gap);
-        row.addView(stop, new LinearLayout.LayoutParams(0, dp(56), 1));
-
-        start.setOnClickListener(v -> startPressed());
-        stop.setOnClickListener(v -> stopPressed());
-
-        TextView note = text(
-            "A small semi-transparent TM overlay stays above other apps and keeps the screen awake while the session is running. The overlay does not receive taps.",
-            12, Color.rgb(107,114,128), false
-        );
-        root.addView(note, lpTop(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 18));
+        interval.setBackground(round(INK,12));
+        row.addView(interval,lpTop(dp(68),dp(50),0));
+        row.addView(text("  sec",14,MUTED,false));
+        TextView info=text("A small ON badge appears above other apps. Stop anytime from the notification.",13,MUTED,false);
+        info.setGravity(Gravity.CENTER);
+        body.addView(info,lpTop(-1,-2,18));
+        slot=new FrameLayout(this);
+        root.addView(slot,lpTop(-1,-2,0));
         return root;
+    }
+
+    private void loadBanner() {
+        if (!resumed || banner!=null || slot.getWidth()==0) return;
+        int width=(int)(slot.getWidth()/getResources().getDisplayMetrics().density);
+        if (width<320) return;
+        banner=new com.google.android.gms.ads.AdView(this);
+        banner.setAdUnitId("ca-app-pub-3940256099942544/9214589741");
+        banner.setAdSize(com.google.android.gms.ads.AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(this,width));
+        slot.addView(banner,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        banner.loadAd(new com.google.android.gms.ads.AdRequest.Builder().build());
+    }
+
+    @Override protected void onPause() {
+        resumed=false;
+        if (banner!=null) banner.pause();
+        super.onPause();
+    }
+    @Override protected void onDestroy() {
+        if (banner!=null) { slot.removeAllViews(); banner.destroy(); banner=null; }
+        super.onDestroy();
     }
 
     private void startPressed() {
@@ -203,14 +272,12 @@ public class MainActivity extends Activity {
         if (interval == null) return;
         interval.setText(String.valueOf(seconds));
         interval.setEnabled(!running);
-        countdown.setText(String.valueOf(Math.max(1,remaining)));
-        start.setEnabled(!running);
-        stop.setEnabled(running);
-        status.setText(running ? "RUNNING" : "READY");
-        status.setTextColor(running ? Color.rgb(21,128,61) : Color.rgb(75,85,99));
-        status.setBackground(round(
-            running ? Color.rgb(240,253,244) : Color.rgb(229,231,235), 999
-        ));
+        countdown.setText(running ? "Next cycle in " + Math.max(1,remaining) + " s" : "1 to 3600 seconds");
+        power.setSelected(running);
+        power.setText(running ? "Stop" : "Start");
+        status.setText(running ? "ACTIVE" : "READY");
+        status.setTextColor(running ? MINT : MUTED);
+        status.setBackground(round(running ? 0xff123e38 : 0xff19273c,99));
         if (running) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
@@ -229,17 +296,6 @@ public class MainActivity extends Activity {
         v.setTextColor(color);
         if (bold) v.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return v;
-    }
-
-    private Button button(String label, int fg, int bg) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextSize(16);
-        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        b.setTextColor(fg);
-        b.setBackground(round(bg,16));
-        return b;
     }
 
     private LinearLayout.LayoutParams lpTop(int w, int h, int top) {
