@@ -24,15 +24,23 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n screenon -k "system-images;android-34;google_apis;x86_64" -d pixel_6
+          export ANDROID_AVD_HOME="$(dirname "$(find "$HOME" -name screenon.ini -print -quit)")"
+          echo "$ANDROID_AVD_HOME"
+          emulator -list-avds | grep screenon
           sudo chmod 666 /dev/kvm
           emulator -avd screenon -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot > /tmp/emulator.log 2>&1 &
           trap 'tail -40 /tmp/emulator.log' EXIT
-          timeout 180 adb wait-for-device
+          sleep 4
+          kill -0 $!
+          timeout 60 adb wait-for-device
           for i in {1..90}; do
             if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
             sleep 2
           done
+          sleep 4
           adb shell input keyevent 82
           adb shell svc wifi disable
           adb shell svc data disable
